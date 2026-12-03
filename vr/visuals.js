@@ -33,6 +33,24 @@ const SITE_VISUALS = [
         title: 'Relativistic Flythrough',
         description: 'Fly at up to 99.8% of the speed of light. Aberration bends a field of pillars and globes into a cone ahead, the Doppler shift turns it blue in front and amber behind, and beaming floods the view.'
     },
+    // {
+    //     slug: 'phased-array',
+    //     url: 'vr/phased-array.html',
+    //     title: 'Phased Array',
+    //     description: 'Steer the beam of a phased-array antenna with your hand. Watch every element\'s waves interfere into a beam, see its 3D radiation pattern, and break it: coarse phase shifters, dead elements, and grating lobes once the spacing passes half a wavelength.'
+    // },
+    // {
+    //     slug: 'qam',
+    //     url: 'vr/qam.html',
+    //     title: 'QAM Constellations',
+    //     description: "Walk among a constellation's points, from QPSK to Wi-Fi 7's 4096-QAM, as noisy symbols land round them. See the noise as hills and spheres that merge as the SNR drops, push the amplifier into compression or skew the I/Q mixer, and watch the measured error rate against theory."
+    // },
+    // {
+    //     slug: 'riscv',
+    //     url: 'vr/riscv.html',
+    //     title: 'RISC-V Datapath',
+    //     description: 'A working single-cycle RISC-V processor laid out like a circuit board. Load a program, watch its machine code stream into memory, and step through it a clock edge at a time as values ripple from fetch to write-back. Point at any part or bus to see what it carries.'
+    // },
     {
         slug: 'qcd-flux-tubes',
         url: 'vr/qcd-flux-tubes.html',
