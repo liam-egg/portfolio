@@ -87,8 +87,8 @@
             <dl>
                 <dt><kbd>L stick</kbd></dt><dd>fly where you look</dd>
                 <dt><kbd>R stick</kbd></dt><dd>↕ height · ↔ turn</dd>
-                <dt><kbd>R trigger</kbd></dt><dd>faster</dd>
-                <dt><kbd>R grip</kbd></dt><dd>about the galaxy the laser is on (on nothing: put it away)</dd>
+                <dt><kbd>R trigger</kbd></dt><dd>about the galaxy the laser is on: its picture and facts on the left wrist (on nothing: put it away)</dd>
+                <dt><kbd>R grip</kbd></dt><dd>hold: faster</dd>
                 <dt><kbd>A</kbd></dt><dd>glow</dd>
                 <dt><kbd>X</kbd><kbd>Y</kbd></dt><dd>exposure · next dataset</dd>
                 <dt><kbd>R stick</kbd></dt><dd>press: galaxy names</dd>
@@ -986,12 +986,19 @@ function pressed(name, isDown) {
 }
 
 function pollXRInput(dt) {
+    // Read the controllers from the session each frame: a cached gamepad goes stale when a controller
+    // reconnects or hand tracking takes over
+    const session = renderer.xr.getSession();
+    if (session) {
+        gamepads.left = gamepads.right = null;
+        for (const s of session.inputSources) if (s.gamepad && s.handedness in gamepads) gamepads[s.handedness] = s.gamepad;
+    }
     const [lx, ly] = stick(gamepads.left);
     const [rx, ry] = stick(gamepads.right);
     input.moveX = lx;
     input.moveZ = ly;
     input.moveY = -ry;
-    input.fast = (gamepads.right?.buttons?.[0]?.value ?? 0) > 0.5;
+    input.fast = (gamepads.right?.buttons?.[1]?.value ?? 0) > 0.5;   // grip held (the trigger is the click)
     if (rx) turnAboutHead(-rx * TURN_RATE * dt);        // continuous, faster the further it's pushed
 
     const r = gamepads.right?.buttons || [], l = gamepads.left?.buttons || [];
@@ -999,7 +1006,6 @@ function pollXRInput(dt) {
     if (pressed('x', !!l[4]?.pressed)) setExposure(settings.exposure >= 2 ? -1 : settings.exposure + 0.5);
     if (pressed('y', !!l[5]?.pressed)) nextDataset();
     if (pressed('rstick', !!r[3]?.pressed)) setLabels(!settings.labels);
-    if (pressed('rgrip', !!r[1]?.pressed)) selectGalaxy(hovered);     // on nothing: puts the card away
 }
 
 // Turn the rig about the head, so the view pivots in place.
@@ -1394,16 +1400,31 @@ for (let i = 0; i < 2; i++) {
     rig.add(ray);
     ray.addEventListener('connected', e => { if (e.data.handedness === 'right') { laserRay = ray; ray.add(laser); } });
     ray.addEventListener('disconnected', () => { if (laserRay === ray) { ray.remove(laser); laserRay = null; } });
+    // The trigger (or a pinch, with hand tracking) is the headset's click: the WebXR primary action. Picked
+    // afresh along the ray at that moment, as the hover only updates ten times a second.
+    ray.addEventListener('select', () => {
+        if (ray !== laserRay) return;
+        ray.getWorldPosition(_rayOrigin);
+        ray.getWorldDirection(_rayDirection).negate();
+        selectGalaxy(pickGalaxy(_rayOrigin, _rayDirection, PICK_VR));   // on nothing: puts the card away
+    });
 }
+document.fonts?.ready.then(() => { if (selected) showInfo(); });   // the card's canvas was drawn before its fonts arrived
 
-// The headset's info card, above the wrist panel on the left controller: the picture, then the facts
+// The headset's info card, above the wrist panel on the left controller, laid out as the browser's card: the
+// name and survey, the picture (a placeholder while it loads), the facts beside it and the image credit.
+// 20 × 12.5 cm at 1024 × 640 px, about 28° wide at arm's length, so the picture and the text read as on a screen.
 const infoPanel = (() => {
-    const W = 640, H = 320, canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
+    const W = 1024, H = 640, PW = 0.2, PH = PW * H / W, PAD = 32, IMG = 400;
+    const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
     const ctx = canvas.getContext('2d'), tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.08), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false }));
-    // Up the wrist panel's tilted face (it leans back 45°), clear of its top edge
-    mesh.position.set(0, 0.06 + 0.044, -0.02 - 0.044);
+    tex.anisotropy = 4;                                 // it is mostly seen at a slant on the wrist
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false }));
+    // Up the wrist panel's tilted face (it leans back 45°): half its height (0.0375 m) + half this one's + a 4 mm gap,
+    // along the face's up direction (0, cos 45°, −sin 45°)
+    const up = (0.0375 / 2 + PH / 2 + 0.004) * Math.SQRT1_2;
+    mesh.position.set(0, 0.06 + up, -0.02 - up);
     mesh.rotation.x = -Math.PI / 4;
     mesh.renderOrder = 10;
     mesh.visible = false;
@@ -1412,20 +1433,34 @@ const infoPanel = (() => {
         draw(sel) {
             mesh.visible = !!sel;
             if (!sel) return;
-            const { info, image } = sel, text = image?.ok ? 336 : 24;
+            const { info, image } = sel, survey = info.ra !== undefined;
             ctx.clearRect(0, 0, W, H);
-            ctx.fillStyle = 'rgba(0,0,0,0.85)';
-            ctx.beginPath(); ctx.roundRect(0, 0, W, H, 20); ctx.fill();
-            if (image?.ok) ctx.drawImage(image.img, 16, 16, H - 32, H - 32);
-            ctx.textAlign = 'left';
-            ctx.fillStyle = '#FFB74D'; ctx.font = 'bold 30px sans-serif';
-            ctx.fillText(info.title, text, 52, W - text - 20);
-            ctx.fillStyle = '#ececec'; ctx.font = '19px monospace';
-            if (info.subtitle) ctx.fillText(info.subtitle, text, 82, W - text - 20);
-            ctx.fillStyle = '#a1a1a1';
-            const lineGap = Math.min(30, (H - 128) / info.facts.length);   // closer together when there are many
-            info.facts.forEach((f, i) => ctx.fillText(f, text, 118 + i * lineGap, W - text - 20));
-            if (image && !image.ok) ctx.fillText(image.note, text, H - 20, W - text - 20);
+            ctx.fillStyle = 'rgba(0,0,0,0.88)';
+            ctx.beginPath(); ctx.roundRect(0, 0, W, H, 28); ctx.fill();
+            ctx.strokeStyle = 'rgba(255,183,77,0.35)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.roundRect(1, 1, W - 2, H - 2, 27); ctx.stroke();
+            ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+            ctx.fillStyle = '#FFB74D'; ctx.font = '600 46px Geist, system-ui, sans-serif';
+            ctx.fillText(info.title, PAD, 70, W - 2 * PAD);
+            ctx.fillStyle = '#ececec'; ctx.font = '24px "Fira Code", monospace';
+            if (info.subtitle) ctx.fillText(info.subtitle, PAD, 108, W - 2 * PAD);
+            // The picture, or a frame holding its state while there is one to come (surveys only)
+            const top = 136, text = survey ? PAD + IMG + 32 : PAD;
+            if (image?.ok) ctx.drawImage(image.img, PAD, top, IMG, IMG);
+            else if (survey) {
+                ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2;
+                ctx.strokeRect(PAD + 1, top + 1, IMG - 2, IMG - 2);
+                ctx.fillStyle = '#8a8a8a'; ctx.font = '22px "Fira Code", monospace'; ctx.textAlign = 'center';
+                ctx.fillText(image?.note ?? 'finding its place in the sky…', PAD + IMG / 2, top + IMG / 2, IMG - 32);
+                ctx.textAlign = 'left';
+            }
+            ctx.fillStyle = '#c4c4c4'; ctx.font = '25px "Fira Code", monospace';
+            const lineGap = Math.min(52, IMG / info.facts.length);    // closer together when there are many
+            info.facts.forEach((f, i) => ctx.fillText(f, text, top + 30 + i * lineGap, W - text - PAD));
+            ctx.fillStyle = '#7a7a7a'; ctx.font = '20px "Fira Code", monospace';
+            const foot = image?.ok ? 'Image: DESI Legacy Imaging Surveys DR10 (legacysurvey.org)' : '';
+            ctx.fillText(foot, PAD, H - 64, W - 2 * PAD);
+            ctx.fillText('R trigger on another galaxy to switch · on empty space to put this away', PAD, H - 32, W - 2 * PAD);
             tex.needsUpdate = true;
         },
     };
@@ -1485,7 +1520,7 @@ function selectGalaxy(g) {
 // ─── Hover ───
 // As the mouse or the laser crosses a galaxy it is ringed in teal: the ring pops in (from 1.6× over 0.15 s),
 // a short line names it (the name if NED knows one, else its rough redshift or distance), on a tooltip by the
-// mouse or on the wrist panel in a headset, and the cursor turns to a pointer: click or grip for its card.
+// mouse or on the wrist panel in a headset, and the cursor turns to a pointer: click or trigger for its card.
 const HOVER_POP = 0.15;
 const hoverTip = document.getElementById('hover-tip');
 let hoverTime = 0, hoverText = '';
