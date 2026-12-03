@@ -72,7 +72,8 @@
                 5,800 K sun as real spectra, visible light only, shifted by the Doppler factor and turned back into
                 colour through the CIE 1931 eye response: white ahead turns violet and then vanishes into the
                 ultraviolet, behind it reddens into the infrared. Stars are blackbodies, seen as blackbodies at
-                D·T. Beaming adds the intensity change, D⁵.</span>
+                D·T. Beaming adds the intensity change, D⁵ for surfaces; stars are points, so their flux gains
+                D³ (the D⁵ less the D² their solid angle shrinks by).</span>
         </div>
     </section>
 </div>
@@ -454,12 +455,16 @@ const stars = (() => {
                 // As for the surfaces: Doppler moves the spectrum along in wavelength, B_λ(λ·D, T) =
                 // B_λ(λ, D·T) / D⁵, so the star takes the colour of a blackbody at D·T and that spectrum's
                 // brightness over D⁵ (cool stars behind sink into the infrared; ahead, the visible holds the
-                // Rayleigh–Jeans tail, blue-white and dimmer). Beaming multiplies by D⁵, leaving the true
-                // B(λ, D·T). A blackbody is never purple: whatever D, its colour stays on the blackbody curve.
+                // Rayleigh–Jeans tail, blue-white and dimmer). A blackbody is never purple: whatever D, its
+                // colour stays on the blackbody curve.
+                // Beaming: a star is a point, so what is seen is its flux, not its intensity. I_λ goes up by D⁵
+                // (as for the surfaces) but the solid angle the star fills shrinks by D², so F_λ(λ) =
+                // D³ F_λ,S(λ·D): photons arrive D times as often, each D times as energetic, spread over a band
+                // D times narrower. Net, a star shows as a blackbody at D·T dimmed by D⁻², bolometric flux D².
                 vec4 rest = bb(temperature), s = uDoppler > 0.5 ? bb(temperature * D) : rest;
                 vec3 c = s.rgb;
                 float lnF = uDoppler > 0.5 ? s.a - rest.a - 5.0 * log(D) : 0.0;
-                if (uBeaming > 0.5) lnF += 5.0 * log(D);
+                if (uBeaming > 0.5) lnF += 3.0 * log(D);
                 c *= min(exp(lnF), 1e4);
                 c *= brightness * uExposure;
                 float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
