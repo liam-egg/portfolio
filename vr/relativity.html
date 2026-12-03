@@ -464,7 +464,13 @@ const stars = (() => {
                 c *= brightness * uExposure;
                 float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
                 gl_PointSize = clamp(1.0 + 2.0 * log2(1.0 + 4.0 * lum), 1.0, 14.0) * uPixelRatio;
-                vColor = c;
+                // Hue-preserving tone mapping: three's ACES works per channel and bleaches any bright point
+                // to white, which hid both a cool star's orange and its blue-white once blueshifted. So
+                // compress the luminance alone (Narkowicz's ACES fit), keep the channel ratios, and scale
+                // down by the largest channel if one still exceeds 1. Brightness beyond that shows as size.
+                float t = lum * (2.51 * lum + 0.03) / (lum * (2.43 * lum + 0.59) + 0.14);
+                c *= t / max(lum, 1e-6);
+                vColor = c / max(1.0, max(c.r, max(c.g, c.b)));
             }`,
         fragmentShader: /* glsl */`
             varying vec3 vColor;
@@ -473,10 +479,10 @@ const stars = (() => {
                 float a = 1.0 - smoothstep(0.2, 0.5, length(p));
                 if (a <= 0.0) discard;
                 gl_FragColor = vec4(vColor * a, 1.0);
-                #include <tonemapping_fragment>
                 #include <colorspace_fragment>
             }`,
         blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+        toneMapped: false,                              // tone mapped in the vertex shader, by luminance
     }));
     points.frustumCulled = false;
     points.renderOrder = -1;                            // before the ship's view, which covers them with surfaces
